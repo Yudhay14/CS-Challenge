@@ -1,7 +1,7 @@
 export type Role = 'agent' | 'supervisor';
 
 export interface User {
-  id: string;
+  id: number | string;
   name: string;
   role: Role;
   avatar: string;
@@ -11,10 +11,11 @@ export interface User {
   points: number;
   level: string;
   department: string;
-  completedQuizIds: string[];
-  claimedRewardIds: string[];
+  completedQuizIds?: string[];
+  claimedRewardIds?: string[];
   totalTicketsResolved: number;
-  csatScore: number;
+  csatScore: number | string;
+  createdAt?: string;
 }
 
 export interface Question {
@@ -29,8 +30,8 @@ export interface QuizChallenge {
   id: string;
   title: string;
   description: string;
-  category: 'SOP Layanan' | 'Product Knowledge' | 'Handling Komplain' | 'Etika & Empati' | 'Sistem CRM';
-  difficulty: 'Mudah' | 'Sedang' | 'Sulit';
+  category: string;
+  difficulty?: 'Mudah' | 'Sedang' | 'Sulit';
   timeLimitSeconds: number; // in seconds
   pointsReward: number;
   questions: Question[];
@@ -45,14 +46,15 @@ export interface RewardItem {
   description: string;
   pointsRequired: number;
   imageUrl: string;
-  category: 'Voucher Belanja' | 'F&B Kuliner' | 'Gadget & Tech' | 'Bonus & Cuti' | 'Merchandise';
+  category: string;
   stock: number;
   claimedCount: number;
 }
 
 export interface ClaimRecord {
   id: string;
-  agentId: string;
+  userId?: number;
+  agentId?: string;
   agentName: string;
   agentAvatar: string;
   rewardId: string;
@@ -66,7 +68,8 @@ export interface ClaimRecord {
 
 export interface QuizHistory {
   id: string;
-  agentId: string;
+  userId?: number;
+  agentId?: string;
   agentName: string;
   quizId: string;
   quizTitle: string;

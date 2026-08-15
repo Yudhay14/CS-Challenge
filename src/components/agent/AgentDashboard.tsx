@@ -5,14 +5,11 @@ import {
   Sparkles, 
   Trophy, 
   ArrowRight, 
-  Clock, 
   CheckCircle2, 
   Flame, 
   Gift, 
   Headphones, 
   Star, 
-  TrendingUp,
-  Zap,
   Play
 } from 'lucide-react';
 
@@ -27,16 +24,21 @@ export const AgentDashboard: React.FC = () => {
     openQuizModal 
   } = useApp();
 
-  const userQuizHistories = quizHistories.filter((h) => h.agentId === currentUser.id);
-  const userClaims = claims.filter((c) => c.agentId === currentUser.id);
-  
-  // Available active quizzes not completed yet
-  const availableQuizzes = quizzes.filter(
-    (q) => q.isActive && !currentUser.completedQuizIds.includes(q.id)
+  if (!currentUser) return null;
+
+  const userQuizHistories = quizHistories.filter(
+    (h) => String(h.userId) === String(currentUser.id) || h.agentName === currentUser.name
   );
+  const userClaims = claims.filter(
+    (c) => String(c.userId) === String(currentUser.id) || c.agentName === currentUser.name
+  );
+  
+  // Available active quizzes
+  const completedIds = userQuizHistories.filter(h => h.passed).map(h => h.quizId);
+  const availableQuizzes = quizzes.filter((q) => q.isActive && !completedIds.includes(q.id));
 
   // Rewards within reach (point required <= currentUser.points)
-  const affordableRewards = rewards.filter((r) => r.pointsRequired <= currentUser.points && !currentUser.claimedRewardIds.includes(r.id));
+  const affordableRewards = rewards.filter((r) => r.pointsRequired <= currentUser.points);
 
   return (
     <div className="space-y-6">
@@ -52,9 +54,10 @@ export const AgentDashboard: React.FC = () => {
               <img
                 src={currentUser.avatar}
                 alt={currentUser.name}
+                referrerPolicy="no-referrer"
                 className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover ring-4 ring-amber-400/30 shadow-lg"
               />
-              <div className="absolute -bottom-2 -right-2 bg-emerald-500 text-white p-1 rounded-lg shadow-sm text-[10px] font-bold flex items-center space-x-0.5">
+              <div className="absolute -bottom-2 -right-2 bg-emerald-500 text-white p-1 rounded-lg shadow-xs text-[10px] font-bold flex items-center space-x-0.5">
                 <span className="w-2 h-2 rounded-full bg-white animate-ping" />
                 <span>Online</span>
               </div>
@@ -88,8 +91,9 @@ export const AgentDashboard: React.FC = () => {
               </div>
               <div className="mt-3 flex items-center justify-center sm:justify-end space-x-2">
                 <button
+                  id="btn-claim-rewards-hero"
                   onClick={() => setActiveAgentTab('rewards')}
-                  className="w-full sm:w-auto px-4 py-2 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-slate-950 font-black text-xs rounded-xl shadow-md transition-transform active:scale-95 flex items-center justify-center space-x-1.5"
+                  className="w-full sm:w-auto px-4 py-2 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-slate-950 font-black text-xs rounded-xl shadow-md transition-transform active:scale-95 flex items-center justify-center space-x-1.5 cursor-pointer"
                 >
                   <Gift className="w-3.5 h-3.5 fill-current" />
                   <span>Klaim Rewards</span>
@@ -119,7 +123,7 @@ export const AgentDashboard: React.FC = () => {
             <span className="text-slate-400 block text-[11px]">Quiz Diselesaikan</span>
             <div className="text-lg font-bold text-white mt-0.5 flex items-center space-x-1.5">
               <CheckCircle2 className="w-4 h-4 text-orange-400" />
-              <span>{currentUser.completedQuizIds.length} Quiz</span>
+              <span>{userQuizHistories.length} Quiz</span>
             </div>
           </div>
           <div className="bg-white/5 rounded-xl p-3 border border-white/5">
@@ -137,8 +141,9 @@ export const AgentDashboard: React.FC = () => {
         
         {/* Card Gateway 1: Challenge & Quiz */}
         <div 
+          id="card-gateway-quiz"
           onClick={() => setActiveAgentTab('challenges')}
-          className="cursor-pointer group bg-gradient-to-br from-orange-50 to-amber-50 rounded-3xl p-6 border-2 border-orange-200 hover:border-orange-400 transition-all shadow-sm hover:shadow-xl hover:shadow-orange-500/10 flex flex-col justify-between"
+          className="cursor-pointer group bg-gradient-to-br from-orange-50 to-amber-50 rounded-3xl p-6 border-2 border-orange-200 hover:border-orange-400 transition-all shadow-xs hover:shadow-xl hover:shadow-orange-500/10 flex flex-col justify-between"
         >
           <div className="space-y-4">
             <div className="flex items-center justify-between">
@@ -146,7 +151,7 @@ export const AgentDashboard: React.FC = () => {
                 <Sparkles className="w-6 h-6" />
               </div>
               <span className="px-3 py-1 bg-orange-500 text-white text-xs font-bold rounded-full shadow-xs">
-                {availableQuizzes.length} Quiz Baru
+                {availableQuizzes.length} Quiz Aktif
               </span>
             </div>
             <div>
@@ -154,7 +159,7 @@ export const AgentDashboard: React.FC = () => {
                 Menu Challenge & Quiz
               </h2>
               <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                Jawab quiz studi kasus penanganan komplain & SOP CS dengan batas waktu hitung mundur. Jawaban benar langsung dihadiahi poin!
+                Jawab quiz studi kasus penanganan komplain & SOP CS dengan batas waktu hitung mundur. Jawaban benar langsung dihadiahi poin ke database!
               </p>
             </div>
 
@@ -176,7 +181,7 @@ export const AgentDashboard: React.FC = () => {
                     <span className="font-semibold text-amber-700">+{q.pointsReward} PTS</span>
                   </div>
                 </div>
-                <button className="px-3 py-1 bg-orange-500 text-white text-xs font-bold rounded-lg shrink-0 flex items-center space-x-1 shadow-xs">
+                <button className="px-3 py-1 bg-orange-500 text-white text-xs font-bold rounded-lg shrink-0 flex items-center space-x-1 shadow-xs cursor-pointer">
                   <Play className="w-3 h-3 fill-current" />
                   <span>Mulai</span>
                 </button>
@@ -192,8 +197,9 @@ export const AgentDashboard: React.FC = () => {
 
         {/* Card Gateway 2: Claim Rewards */}
         <div 
+          id="card-gateway-rewards"
           onClick={() => setActiveAgentTab('rewards')}
-          className="cursor-pointer group bg-gradient-to-br from-amber-50 to-yellow-50 rounded-3xl p-6 border-2 border-amber-200 hover:border-amber-400 transition-all shadow-sm hover:shadow-xl hover:shadow-amber-500/10 flex flex-col justify-between"
+          className="cursor-pointer group bg-gradient-to-br from-amber-50 to-yellow-50 rounded-3xl p-6 border-2 border-amber-200 hover:border-amber-400 transition-all shadow-xs hover:shadow-xl hover:shadow-amber-500/10 flex flex-col justify-between"
         >
           <div className="space-y-4">
             <div className="flex items-center justify-between">
@@ -209,7 +215,7 @@ export const AgentDashboard: React.FC = () => {
                 Menu Claim Rewards
               </h2>
               <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                Tukarkan poin akumulasimu dengan voucher kopi Starbucks, saldo GoPay, tiket nonton XXI, hingga cuti berbayar ekstra.
+                Tukarkan poin akumulasimu dengan voucher belanja minimarket, saldo e-wallet, voucher kopi Starbucks, hingga cuti berbayar ekstra.
               </p>
             </div>
 
@@ -247,7 +253,7 @@ export const AgentDashboard: React.FC = () => {
           </div>
           <button
             onClick={() => setActiveAgentTab('history')}
-            className="text-xs font-bold text-orange-600 hover:underline"
+            className="text-xs font-bold text-orange-600 hover:underline cursor-pointer"
           >
             Lihat Semua
           </button>
@@ -255,7 +261,7 @@ export const AgentDashboard: React.FC = () => {
 
         {userQuizHistories.length === 0 ? (
           <div className="text-center py-8 text-slate-400 text-xs">
-            Belum ada aktivitas kuis. Kerjakan challenge kuis pertamamu sekarang!
+            Belum ada aktivitas kuis. Kerjakan challenge kuis pertamamu sekarang untuk mendapatkan poin!
           </div>
         ) : (
           <div className="divide-y divide-slate-100">

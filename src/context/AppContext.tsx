@@ -1,7 +1,6 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import confetti from 'canvas-confetti';
+import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { User, QuizChallenge, RewardItem, ClaimRecord, QuizHistory, Role } from '../types';
-import { initialUsers, initialQuizzes, initialRewards, initialClaims, initialQuizHistories } from '../data/initialData';
+import confetti from 'canvas-confetti';
 import { soundEffects } from '../utils/audio';
 
 interface AppContextType {
@@ -19,144 +18,97 @@ interface AppContextType {
   activeQuizModalId: string | null;
   openQuizModal: (quizId: string) => void;
   closeQuizModal: () => void;
-  login: (identifier: string, password: string) => { success: boolean; message: string; user?: User };
+  isLoadingData: boolean;
+  login: (identifier: string, password: string) => Promise<{ success: boolean; message: string; role?: Role }>;
   logout: () => void;
-  addQuiz: (quiz: Omit<QuizChallenge, 'id' | 'createdAt' | 'createdBy'>) => void;
-  editQuiz: (id: string, updated: Partial<QuizChallenge>) => void;
-  deleteQuiz: (id: string) => void;
-  toggleQuizStatus: (id: string) => void;
-  addReward: (reward: Omit<RewardItem, 'id' | 'claimedCount'>) => void;
-  editReward: (id: string, updated: Partial<RewardItem>) => void;
-  deleteReward: (id: string) => void;
-  claimReward: (rewardId: string) => { success: boolean; message: string; claimCode?: string };
-  completeQuiz: (quizId: string, correctAnswersCount: number, totalQuestions: number, timeSpentSeconds: number) => { earnedPoints: number; isPassed: boolean };
-  updateClaimStatus: (claimId: string, status: 'Terklaim' | 'Diproses' | 'Selesai') => void;
-  resetAllData: () => void;
+  refreshData: () => Promise<void>;
+  addQuiz: (quizData: Omit<QuizChallenge, 'id' | 'createdAt' | 'createdBy'>) => Promise<boolean>;
+  editQuiz: (id: string, updated: Partial<QuizChallenge>) => Promise<boolean>;
+  deleteQuiz: (id: string) => Promise<boolean>;
+  toggleQuizStatus: (id: string) => Promise<boolean>;
+  addReward: (rewardData: Omit<RewardItem, 'id' | 'claimedCount'>) => Promise<boolean>;
+  editReward: (id: string, updated: Partial<RewardItem>) => Promise<boolean>;
+  deleteReward: (id: string) => Promise<boolean>;
+  claimReward: (rewardId: string) => Promise<{ success: boolean; message: string; claimCode?: string }>;
+  completeQuiz: (
+    quizId: string,
+    correctAnswersCount: number,
+    totalQuestions: number,
+    timeSpentSeconds: number
+  ) => Promise<{ earnedPoints: number; isPassed: boolean }>;
+  updateClaimStatus: (claimId: string, status: 'Terklaim' | 'Diproses' | 'Selesai') => Promise<boolean>;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
-const STORAGE_KEYS = {
-  USERS: 'cs_gamify_users_v2',
-  CURRENT_USER_ID: 'cs_gamify_current_user_id_v2',
-  IS_AUTHENTICATED: 'cs_gamify_is_auth_v2',
-  QUIZZES: 'cs_gamify_quizzes_v2',
-  REWARDS: 'cs_gamify_rewards_v2',
-  CLAIMS: 'cs_gamify_claims_v2',
-  QUIZ_HISTORIES: 'cs_gamify_quiz_histories_v2',
-};
+const AUTH_STORAGE_KEY = 'cs_gamify_auth_user';
 
-export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [users, setUsers] = useState<User[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.USERS);
-    return saved ? JSON.parse(saved) : initialUsers;
-  });
-
-  const [currentUserId, setCurrentUserId] = useState<string | null>(() => {
-    const isAuth = localStorage.getItem(STORAGE_KEYS.IS_AUTHENTICATED);
-    const saved = localStorage.getItem(STORAGE_KEYS.CURRENT_USER_ID);
-    if (isAuth === 'true' && saved) {
-      return saved;
+export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+  const [currentUser, setCurrentUser] = useState<User | null>(() => {
+    try {
+      const saved = localStorage.getItem(AUTH_STORAGE_KEY);
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
     }
-    return null; // Not logged in by default unless session saved
   });
 
-  const [quizzes, setQuizzes] = useState<QuizChallenge[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.QUIZZES);
-    return saved ? JSON.parse(saved) : initialQuizzes;
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
+    try {
+      return !!localStorage.getItem(AUTH_STORAGE_KEY);
+    } catch {
+      return false;
+    }
   });
 
-  const [rewards, setRewards] = useState<RewardItem[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.REWARDS);
-    return saved ? JSON.parse(saved) : initialRewards;
-  });
-
-  const [claims, setClaims] = useState<ClaimRecord[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.CLAIMS);
-    return saved ? JSON.parse(saved) : initialClaims;
-  });
-
-  const [quizHistories, setQuizHistories] = useState<QuizHistory[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.QUIZ_HISTORIES);
-    return saved ? JSON.parse(saved) : initialQuizHistories;
-  });
+  const [users, setUsers] = useState<User[]>([]);
+  const [quizzes, setQuizzes] = useState<QuizChallenge[]>([]);
+  const [rewards, setRewards] = useState<RewardItem[]>([]);
+  const [claims, setClaims] = useState<ClaimRecord[]>([]);
+  const [quizHistories, setQuizHistories] = useState<QuizHistory[]>([]);
+  const [isLoadingData, setIsLoadingData] = useState<boolean>(false);
 
   const [activeAgentTab, setActiveAgentTab] = useState<'dashboard' | 'challenges' | 'rewards' | 'history' | 'leaderboard'>('dashboard');
   const [activeSupervisorTab, setActiveSupervisorTab] = useState<'overview' | 'quizzes' | 'rewards' | 'claims' | 'leaderboard'>('overview');
   const [activeQuizModalId, setActiveQuizModalId] = useState<string | null>(null);
 
-  // Sync to localStorage
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
-  }, [users]);
+  // Fetch all data from Cloud SQL backend
+  const refreshData = async () => {
+    try {
+      setIsLoadingData(true);
+      const [quizzesRes, rewardsRes, claimsRes, historiesRes, usersRes] = await Promise.all([
+        fetch('/api/quizzes').then((r) => (r.ok ? r.json() : [])),
+        fetch('/api/rewards').then((r) => (r.ok ? r.json() : [])),
+        fetch('/api/claims').then((r) => (r.ok ? r.json() : [])),
+        fetch('/api/quiz-histories').then((r) => (r.ok ? r.json() : [])),
+        fetch('/api/users-list').then((r) => (r.ok ? r.json() : [])),
+      ]);
 
-  useEffect(() => {
-    if (currentUserId) {
-      localStorage.setItem(STORAGE_KEYS.CURRENT_USER_ID, currentUserId);
-      localStorage.setItem(STORAGE_KEYS.IS_AUTHENTICATED, 'true');
-    } else {
-      localStorage.removeItem(STORAGE_KEYS.CURRENT_USER_ID);
-      localStorage.setItem(STORAGE_KEYS.IS_AUTHENTICATED, 'false');
+      setQuizzes(quizzesRes);
+      setRewards(rewardsRes);
+      setClaims(claimsRes);
+      setQuizHistories(historiesRes);
+      setUsers(usersRes);
+
+      // Also refresh current user profile if logged in
+      if (currentUser?.id) {
+        const userRes = await fetch(`/api/users/${currentUser.id}`);
+        if (userRes.ok) {
+          const freshUser = await userRes.json();
+          setCurrentUser(freshUser);
+          localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(freshUser));
+        }
+      }
+    } catch (err) {
+      console.error('Failed to refresh data from Cloud SQL:', err);
+    } finally {
+      setIsLoadingData(false);
     }
-  }, [currentUserId]);
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.QUIZZES, JSON.stringify(quizzes));
-  }, [quizzes]);
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.REWARDS, JSON.stringify(rewards));
-  }, [rewards]);
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.CLAIMS, JSON.stringify(claims));
-  }, [claims]);
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.QUIZ_HISTORIES, JSON.stringify(quizHistories));
-  }, [quizHistories]);
-
-  const currentUser = users.find((u) => u.id === currentUserId) || null;
-  const isAuthenticated = !!currentUser;
-
-  const login = (identifier: string, password: string): { success: boolean; message: string; user?: User } => {
-    const cleanId = identifier.trim().toLowerCase();
-    const cleanPass = password.trim();
-
-    const matchedUser = users.find(
-      (u) =>
-        (u.email.toLowerCase() === cleanId || u.username.toLowerCase() === cleanId) &&
-        (u.password === cleanPass || cleanPass === 'password123' || cleanPass === 'spvpassword123' || cleanPass === 'admin123')
-    );
-
-    if (!matchedUser) {
-      return {
-        success: false,
-        message: 'Email/Username atau Password tidak cocok. Silakan periksa kembali kredensial Anda.',
-      };
-    }
-
-    setCurrentUserId(matchedUser.id);
-    // Reset tabs to default home
-    if (matchedUser.role === 'supervisor') {
-      setActiveSupervisorTab('overview');
-    } else {
-      setActiveAgentTab('dashboard');
-    }
-
-    return {
-      success: true,
-      message: `Selamat datang kembali, ${matchedUser.name}!`,
-      user: matchedUser,
-    };
   };
 
-  const logout = () => {
-    setCurrentUserId(null);
-    localStorage.removeItem(STORAGE_KEYS.CURRENT_USER_ID);
-    localStorage.setItem(STORAGE_KEYS.IS_AUTHENTICATED, 'false');
-    setActiveQuizModalId(null);
-  };
+  useEffect(() => {
+    refreshData();
+  }, [isAuthenticated]);
 
   const openQuizModal = (quizId: string) => {
     setActiveQuizModalId(quizId);
@@ -166,205 +118,271 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setActiveQuizModalId(null);
   };
 
-  const addQuiz = (quizData: Omit<QuizChallenge, 'id' | 'createdAt' | 'createdBy'>) => {
-    const newQuiz: QuizChallenge = {
-      ...quizData,
-      id: `quiz-${Date.now()}`,
-      createdAt: new Date().toISOString().split('T')[0],
-      createdBy: currentUser ? currentUser.name : 'Supervisor QA',
-    };
-    setQuizzes((prev) => [newQuiz, ...prev]);
+  // Universal Login (Reads role directly from Cloud SQL)
+  const login = async (identifier: string, password: string): Promise<{ success: boolean; message: string; role?: Role }> => {
+    try {
+      const response = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier, password }),
+      });
+
+      const data = await response.json();
+
+      if (!data.success) {
+        return { success: false, message: data.message || 'Login gagal.' };
+      }
+
+      setCurrentUser(data.user);
+      setIsAuthenticated(true);
+      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(data.user));
+
+      // Reset tabs according to role
+      if (data.role === 'agent') {
+        setActiveAgentTab('dashboard');
+      } else {
+        setActiveSupervisorTab('overview');
+      }
+
+      soundEffects.playClaimSuccess();
+      return { success: true, message: data.message, role: data.role };
+    } catch (err) {
+      console.error('Login error:', err);
+      return { success: false, message: 'Gagal terhubung ke server database Cloud SQL.' };
+    }
   };
 
-  const editQuiz = (id: string, updated: Partial<QuizChallenge>) => {
-    setQuizzes((prev) => prev.map((q) => (q.id === id ? { ...q, ...updated } : q)));
+  const logout = () => {
+    setCurrentUser(null);
+    setIsAuthenticated(false);
+    localStorage.removeItem(AUTH_STORAGE_KEY);
+    setActiveAgentTab('dashboard');
+    setActiveSupervisorTab('overview');
+    closeQuizModal();
   };
 
-  const deleteQuiz = (id: string) => {
-    setQuizzes((prev) => prev.filter((q) => q.id !== id));
+  const addQuiz = async (quizData: Omit<QuizChallenge, 'id' | 'createdAt' | 'createdBy'>): Promise<boolean> => {
+    try {
+      const response = await fetch('/api/quizzes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...quizData,
+          createdBy: currentUser ? currentUser.name : 'Supervisor QA',
+        }),
+      });
+      if (response.ok) {
+        await refreshData();
+        return true;
+      }
+      return false;
+    } catch (err) {
+      console.error('Error adding quiz:', err);
+      return false;
+    }
   };
 
-  const toggleQuizStatus = (id: string) => {
-    setQuizzes((prev) =>
-      prev.map((q) => (q.id === id ? { ...q, isActive: !q.isActive } : q))
-    );
+  const editQuiz = async (id: string, updated: Partial<QuizChallenge>): Promise<boolean> => {
+    try {
+      const response = await fetch(`/api/quizzes/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updated),
+      });
+      if (response.ok) {
+        await refreshData();
+        return true;
+      }
+      return false;
+    } catch (err) {
+      console.error('Error updating quiz:', err);
+      return false;
+    }
   };
 
-  const addReward = (rewardData: Omit<RewardItem, 'id' | 'claimedCount'>) => {
-    const newReward: RewardItem = {
-      ...rewardData,
-      id: `reward-${Date.now()}`,
-      claimedCount: 0,
-    };
-    setRewards((prev) => [newReward, ...prev]);
+  const deleteQuiz = async (id: string): Promise<boolean> => {
+    try {
+      const response = await fetch(`/api/quizzes/${id}`, {
+        method: 'DELETE',
+      });
+      if (response.ok) {
+        await refreshData();
+        return true;
+      }
+      return false;
+    } catch (err) {
+      console.error('Error deleting quiz:', err);
+      return false;
+    }
   };
 
-  const editReward = (id: string, updated: Partial<RewardItem>) => {
-    setRewards((prev) => prev.map((r) => (r.id === id ? { ...r, ...updated } : r)));
+  const toggleQuizStatus = async (id: string): Promise<boolean> => {
+    const target = quizzes.find((q) => q.id === id);
+    if (!target) return false;
+    return editQuiz(id, { isActive: !target.isActive });
   };
 
-  const deleteReward = (id: string) => {
-    setRewards((prev) => prev.filter((r) => r.id !== id));
+  const addReward = async (rewardData: Omit<RewardItem, 'id' | 'claimedCount'>): Promise<boolean> => {
+    try {
+      const response = await fetch('/api/rewards', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(rewardData),
+      });
+      if (response.ok) {
+        await refreshData();
+        return true;
+      }
+      return false;
+    } catch (err) {
+      console.error('Error adding reward:', err);
+      return false;
+    }
   };
 
-  const claimReward = (rewardId: string): { success: boolean; message: string; claimCode?: string } => {
+  const editReward = async (id: string, updated: Partial<RewardItem>): Promise<boolean> => {
+    try {
+      const response = await fetch(`/api/rewards/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updated),
+      });
+      if (response.ok) {
+        await refreshData();
+        return true;
+      }
+      return false;
+    } catch (err) {
+      console.error('Error updating reward:', err);
+      return false;
+    }
+  };
+
+  const deleteReward = async (id: string): Promise<boolean> => {
+    try {
+      const response = await fetch(`/api/rewards/${id}`, {
+        method: 'DELETE',
+      });
+      if (response.ok) {
+        await refreshData();
+        return true;
+      }
+      return false;
+    } catch (err) {
+      console.error('Error deleting reward:', err);
+      return false;
+    }
+  };
+
+  const claimReward = async (rewardId: string): Promise<{ success: boolean; message: string; claimCode?: string }> => {
     if (!currentUser) return { success: false, message: 'Silakan login terlebih dahulu.' };
 
-    const reward = rewards.find((r) => r.id === rewardId);
-    if (!reward) return { success: false, message: 'Reward tidak ditemukan.' };
+    try {
+      const response = await fetch(`/api/rewards/${rewardId}/claim`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: currentUser.id }),
+      });
 
-    if (reward.stock <= 0) {
-      return { success: false, message: 'Maaf, stok reward ini sudah habis.' };
+      const data = await response.json();
+
+      if (data.success) {
+        if (data.user) {
+          setCurrentUser(data.user);
+          localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(data.user));
+        }
+        await refreshData();
+
+        confetti({
+          particleCount: 80,
+          spread: 70,
+          origin: { y: 0.6 },
+        });
+        soundEffects.playClaimSuccess();
+
+        return {
+          success: true,
+          message: data.message,
+          claimCode: data.claimCode,
+        };
+      } else {
+        return {
+          success: false,
+          message: data.message || 'Gagal mengklaim reward.',
+        };
+      }
+    } catch (err) {
+      console.error('Claim error:', err);
+      return { success: false, message: 'Terjadi kesalahan saat memproses klaim reward.' };
     }
-
-    if (currentUser.points < reward.pointsRequired) {
-      return {
-        success: false,
-        message: `Poin tidak mencukupi. Butuh ${reward.pointsRequired} poin, kamu memiliki ${currentUser.points} poin.`,
-      };
-    }
-
-    // Deduct points & add to claimedRewardIds
-    const randomCode = `RWD-${Math.floor(1000 + Math.random() * 9000)}-${currentUser.name.substring(0, 2).toUpperCase()}`;
-    const newPoints = currentUser.points - reward.pointsRequired;
-
-    const newClaim: ClaimRecord = {
-      id: `claim-${Date.now()}`,
-      agentId: currentUser.id,
-      agentName: currentUser.name,
-      agentAvatar: currentUser.avatar,
-      rewardId: reward.id,
-      rewardTitle: reward.title,
-      rewardImageUrl: reward.imageUrl,
-      pointsSpent: reward.pointsRequired,
-      claimedAt: new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }),
-      claimCode: randomCode,
-      status: 'Terklaim',
-    };
-
-    setUsers((prev) =>
-      prev.map((u) =>
-        u.id === currentUser.id
-          ? {
-              ...u,
-              points: newPoints,
-              claimedRewardIds: [...u.claimedRewardIds, reward.id],
-            }
-          : u
-      )
-    );
-
-    // Update reward stock & claimedCount
-    setRewards((prev) =>
-      prev.map((r) =>
-        r.id === reward.id
-          ? { ...r, stock: Math.max(0, r.stock - 1), claimedCount: r.claimedCount + 1 }
-          : r
-      )
-    );
-
-    setClaims((prev) => [newClaim, ...prev]);
-
-    // Visual Confetti & Audio
-    confetti({
-      particleCount: 80,
-      spread: 70,
-      origin: { y: 0.6 },
-    });
-    soundEffects.playClaimSuccess();
-
-    return {
-      success: true,
-      message: `Selamat! Kamu berhasil menukarkan ${reward.pointsRequired} poin untuk ${reward.title}.`,
-      claimCode: randomCode,
-    };
   };
 
-  const completeQuiz = (
+  const completeQuiz = async (
     quizId: string,
     correctAnswersCount: number,
     totalQuestions: number,
     timeSpentSeconds: number
-  ): { earnedPoints: number; isPassed: boolean } => {
+  ): Promise<{ earnedPoints: number; isPassed: boolean }> => {
     if (!currentUser) return { earnedPoints: 0, isPassed: false };
 
-    const quiz = quizzes.find((q) => q.id === quizId);
-    if (!quiz) return { earnedPoints: 0, isPassed: false };
-
-    // Passing threshold: at least 60% correct answers
-    const passThreshold = Math.ceil(totalQuestions * 0.6);
-    const isPassed = correctAnswersCount >= passThreshold;
-
-    let earnedPoints = 0;
-    if (isPassed) {
-      // Full points if 100%, proportional if passed
-      earnedPoints = Math.round((correctAnswersCount / totalQuestions) * quiz.pointsReward);
-
-      // Add points to user and mark quiz as completed
-      setUsers((prev) =>
-        prev.map((u) =>
-          u.id === currentUser.id
-            ? {
-                ...u,
-                points: u.points + earnedPoints,
-                completedQuizIds: u.completedQuizIds.includes(quizId)
-                  ? u.completedQuizIds
-                  : [...u.completedQuizIds, quizId],
-              }
-            : u
-        )
-      );
-
-      confetti({
-        particleCount: 100,
-        spread: 90,
-        origin: { y: 0.5 },
+    try {
+      const response = await fetch(`/api/quizzes/${quizId}/complete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: currentUser.id,
+          correctAnswersCount,
+          totalQuestions,
+          timeSpentSeconds,
+        }),
       });
-      soundEffects.playCorrect();
-    } else {
-      soundEffects.playWrong();
+
+      const data = await response.json();
+
+      if (data.success) {
+        if (data.user) {
+          setCurrentUser(data.user);
+          localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(data.user));
+        }
+        await refreshData();
+
+        if (data.isPassed) {
+          confetti({
+            particleCount: 100,
+            spread: 90,
+            origin: { y: 0.5 },
+          });
+          soundEffects.playCorrect();
+        } else {
+          soundEffects.playWrong();
+        }
+
+        return { earnedPoints: data.earnedPoints, isPassed: data.isPassed };
+      }
+
+      return { earnedPoints: 0, isPassed: false };
+    } catch (err) {
+      console.error('Complete quiz error:', err);
+      return { earnedPoints: 0, isPassed: false };
     }
-
-    // Record quiz attempt
-    const newHistory: QuizHistory = {
-      id: `qh-${Date.now()}`,
-      agentId: currentUser.id,
-      agentName: currentUser.name,
-      quizId: quiz.id,
-      quizTitle: quiz.title,
-      score: correctAnswersCount,
-      totalQuestions,
-      pointsEarned: earnedPoints,
-      timeSpentSeconds,
-      completedAt: new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }),
-      passed: isPassed,
-    };
-
-    setQuizHistories((prev) => [newHistory, ...prev]);
-
-    return { earnedPoints, isPassed };
   };
 
-  const updateClaimStatus = (claimId: string, status: 'Terklaim' | 'Diproses' | 'Selesai') => {
-    setClaims((prev) =>
-      prev.map((c) => (c.id === claimId ? { ...c, status } : c))
-    );
-  };
-
-  const resetAllData = () => {
-    setUsers(initialUsers);
-    setCurrentUserId(null);
-    setQuizzes(initialQuizzes);
-    setRewards(initialRewards);
-    setClaims(initialClaims);
-    setQuizHistories(initialQuizHistories);
-    localStorage.removeItem(STORAGE_KEYS.USERS);
-    localStorage.removeItem(STORAGE_KEYS.CURRENT_USER_ID);
-    localStorage.setItem(STORAGE_KEYS.IS_AUTHENTICATED, 'false');
-    localStorage.removeItem(STORAGE_KEYS.QUIZZES);
-    localStorage.removeItem(STORAGE_KEYS.REWARDS);
-    localStorage.removeItem(STORAGE_KEYS.CLAIMS);
-    localStorage.removeItem(STORAGE_KEYS.QUIZ_HISTORIES);
+  const updateClaimStatus = async (claimId: string, status: 'Terklaim' | 'Diproses' | 'Selesai'): Promise<boolean> => {
+    try {
+      const response = await fetch(`/api/claims/${claimId}/status`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      });
+      if (response.ok) {
+        await refreshData();
+        return true;
+      }
+      return false;
+    } catch (err) {
+      console.error('Error updating claim status:', err);
+      return false;
+    }
   };
 
   return (
@@ -384,8 +402,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         activeQuizModalId,
         openQuizModal,
         closeQuizModal,
+        isLoadingData,
         login,
         logout,
+        refreshData,
         addQuiz,
         editQuiz,
         deleteQuiz,
@@ -396,7 +416,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         claimReward,
         completeQuiz,
         updateClaimStatus,
-        resetAllData,
       }}
     >
       {children}
