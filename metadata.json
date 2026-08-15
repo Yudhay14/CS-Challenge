@@ -1,0 +1,6 @@
+{
+  "name": "CS Gamify Portal",
+  "description": "Aplikasi gamifikasi Customer Service dengan role Agent dan Supervisor, fitur quiz berwaktu, akumulasi poin, dan penukaran rewards.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
